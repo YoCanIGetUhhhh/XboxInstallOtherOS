@@ -100,6 +100,8 @@ This is a hobby project, so new builds are posted now and then. Older versions s
 ## Contact
 Steam: [YoCanIGetUhhhh](https://steamcommunity.com/profiles/76561198072420605)
 
+**Newest post (1.2.116.0):** on [r/XboxRetailHomebrew](https://www.reddit.com/r/XboxRetailHomebrew/s/tJdZYUJkoM) and [r/XboxHomebrew](https://www.reddit.com/r/XboxHomebrew/s/wUYygJMuRC). Questions and ideas are welcome there.
+
 Older progress posts: [Xbox VM running Linux](https://www.reddit.com/r/XboxRetailHomebrew/comments/1x1xrli/xbox_vm_running_linux/) and [Xbox VM update](https://www.reddit.com/r/XboxRetailHomebrew/comments/1x2pidd/xboxvmupdate/) on r/XboxRetailHomebrew.
 
 ## Special thanks
