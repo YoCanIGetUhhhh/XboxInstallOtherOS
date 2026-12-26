@@ -103,9 +103,9 @@ Steam: [YoCanIGetUhhhh](https://steamcommunity.com/profiles/76561198072420605)
 Older progress posts: [Xbox VM running Linux](https://www.reddit.com/r/XboxRetailHomebrew/comments/1x1xrli/xbox_vm_running_linux/) and [Xbox VM update](https://www.reddit.com/r/XboxRetailHomebrew/comments/1x2pidd/xboxvmupdate/) on r/XboxRetailHomebrew.
 
 ## Special thanks
-- **el_trash_panda** on r/XboxRetailHomebrew, for the tip that made the mouse work in the app. **THANK YOU!**
-- **muriloprimata**, for the on-screen keyboard and controller button ideas. **THANK YOU!**
-- **gwashark**, for the ideas for moving the mouse with the controller. **THANK YOU!**
+- **el_trash_panda** from the Xbox homebrew scene, for the tip that made the mouse work in the app. **THANK YOU!**
+- **muriloprimata** from the Xbox homebrew scene, for the on-screen keyboard and controller button ideas. **THANK YOU!**
+- **gwashark** from the Xbox homebrew scene, for the ideas for moving the mouse with the controller. **THANK YOU!**
 
 ## License and credits
 This project is released under the **GNU General Public License v2** (see `LICENSE`), the same license as QEMU. `LICENSE` also lists the licenses of the other parts the app is built from.
