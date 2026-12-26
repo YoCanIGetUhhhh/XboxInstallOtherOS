@@ -17,9 +17,27 @@ extern void qemu_system_shutdown_request(int reason);
 
 __declspec(dllexport) int qemu_dll_ping(void) { return 777; }
 
+/* GPU direct: the app's SwapChainPanel (as an IUnknown pointer) and how many pictures went straight to it. */
+void *uwp_panel;
+volatile long uwp_direct_frames;
+volatile int uwp_direct_w, uwp_direct_h;
+__declspec(dllexport) void qemu_dll_set_panel(void *panel) { uwp_panel = panel; }
+volatile int uwp_snap_req;
+__declspec(dllexport) void qemu_dll_request_snapshot(void) { uwp_snap_req = 1; }
+__declspec(dllexport) int qemu_dll_direct_info(int *w, int *h)
+{
+    if (w) *w = uwp_direct_w;
+    if (h) *h = uwp_direct_h;
+    return (int)uwp_direct_frames;
+}
+
 /* Asks a running QEMU to shut down cleanly (5 = "host-ui", the same as closing its window).
    Safe to call from a different thread than the one running qemu_dll_main. */
 __declspec(dllexport) void qemu_dll_stop(void) { qemu_system_shutdown_request(5); }
+
+/* Two tones, to hear whether the Xbox plays the sound at all (Ctrl + Alt + Shift + S): see native/qemu_sound.c */
+extern void uwp_sound_beep(void);
+__declspec(dllexport) void qemu_dll_sound_test(void) { uwp_sound_beep(); }
 
 static void *g_jmp[5];           /* where to come back to */
 static volatile int g_status;    /* the code QEMU passed to exit() */

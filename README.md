@@ -1,110 +1,118 @@
 # Install Other OS
 
-Run a full Linux inside an app on your **Xbox Series X|S in Developer Mode**.
-
-The app uses [QEMU](https://www.qemu.org/) 10.0.0 to emulate a PC in software. No hypervisor is available to Xbox apps, so it is much slower than a real PC, but it is good enough for a light desktop (XFCE) and for small servers. Optional GPU drawing is being tested (see *Current state*).
+Run Linux on your **Xbox Series X|S in Developer Mode**. Install several systems side by side, with GPU graphics, sound, video and internet.
 
 ![platform](https://img.shields.io/badge/platform-Xbox%20Dev%20Mode%20(UWP)-107C10)
 
-## Current state (14 October 2026)
-- **Working:** Debian 13 with the XFCE desktop runs in the app with a working pointer, network, save state and resume.
-- **Downloads:** the Releases page keeps the original working version 1.2.19.0 (software drawing only) and the newest version with the GPU option.
-- **Experimental GPU drawing:** the source in this repository (version 1.2.42.0) can pass OpenGL drawing from Linux to the Xbox GPU (Virgl through ANGLE on Direct3D 11). On the Xbox it works: in Settings set **Screen size** to **GPU**. Linux then reports an accelerated OpenGL 2.1 renderer, and the glmark2 test went from a score of 8 (software) to 246 (measured on version 1.2.41.0).
-- **Limits:** the emulated CPU is still slow, so only light or old 3D programs are realistic. OpenGL 2.1 is enough for old games, not for modern ones.
+![Your machines](screenshots/your-machines.png)
+
+## What's new in 1.2.116.0
+The biggest update so far.
+
+**Improved**
+- New, much faster engine: a calculation test on the Xbox went from 2.5 to 0.9 seconds
+- Linux and programs start faster from the second time on
+- Smoother desktop, and Firefox draws with the Xbox GPU
+
+**New**
+- Several systems side by side, like Debian and Linux Mint, each with its own disk
+- Disks and ISO files can use the bigger Dev storage
+- Sound
+- H.264, VP9 and AV1 video
+- OpenGL 3.0 graphics. I was able to test Duke Nukem 3D: Megaton Edition on Debian, and it ran perfectly well
+- The controller works as a mouse, with an on-screen keyboard (press Y)
+- Shared folder and SSH access from your PC
+- Storage chart on the main screen
+- Ctrl + Alt + Shift + E takes the ISO out after an installation and starts the new system
 
 ## Screenshots
-**GPU drawing progress (14 October 2026):** glmark2, an OpenGL benchmark, running inside Debian on the Xbox. The terminal shows the renderer is `virgl (ANGLE ... Direct3D11)`, OpenGL 2.1, and an earlier finished run scored 246.
+**Linux Mint 27 XFCE on the Xbox**
 
-![glmark2 with GPU drawing](screenshots/gpu-glmark2.png)
+![Linux Mint system information](screenshots/mint-system-info.png)
 
-**Main menu**
+**Steam opened on Linux Mint**
 
-![Main menu](screenshots/main-menu.png)
+![Steam on Linux Mint](screenshots/mint-steam.png)
 
-**Debian with the XFCE desktop running on the Xbox**
+**Duke Nukem 3D: Megaton Edition on Debian (Duke boots up well, kickin' ass and chewin' bubble gum at a perfect frame rate)**
 
-![XFCE desktop](screenshots/xfce-desktop.png)
+![Duke Nukem 3D: Megaton Edition on Debian](screenshots/duke-nukem.png)
 
 ## What you need
 - An Xbox Series X|S with **Developer Mode** turned on and the **Device Portal** enabled
-- A PC or phone on the same network (to use the Device Portal in a web browser)
-- An ISO of a Linux distro of your choice to install from (a small *netinst*-style image is a good fit). Debian 13 was used while building this.
-- Optional: a USB keyboard. The Xbox pointer works as a mouse inside Linux.
+- A PC or phone on the same network, for the Device Portal in a web browser
+- An ISO file of a Linux system. Debian 13 and Linux Mint 27 XFCE were used here
+- A USB keyboard and mouse are best. The controller works too
 
-## Download
-No GitHub account needed: open the **[Releases page](../../releases)**. Two kinds of download are kept there:
-- **Newest (version 1.2.42.0 and higher):** includes the experimental GPU drawing option.
-- **Original working version (1.2.19.0):** the stable version without GPU drawing. Pick this one if the newest gives you trouble.
+## 1. Make room on the Xbox
+Dev Mode starts with only about 5 GB of storage. Make it bigger first:
+1. Open **Dev Home**.
+2. Press the **Menu button (☰)** on the controller and choose **Manage Dev Storage**.
+3. Pick the size with **LB / RB**, apply it and restart the Xbox.
 
-In each Release, download
-- the `.msix` file, and
-- the three x64 `.appx` dependency files.
+Linux Mint takes about 9 GB, plus 3 GB for its ISO file. Do this before you install anything, because changing the size could erase what is already there.
 
-## Install on the Xbox
-1. On your PC open the Device Portal: `https://<your-xbox-ip>:11443`.
-2. Open **My games & apps** (Apps manager) and use the **Add / Deploy** option.
-3. Choose the `.msix` file, add the three x64 `.appx` files as dependencies, then start the install.
-4. **Updating:** installing a newer version over an older one keeps your virtual disk and saved files.
-5. **Going back to an older version:** the Xbox will not let you install an older version over a newer one. You have to uninstall the app first, and **uninstalling deletes your virtual disk** (your Linux install and everything on it). Back up anything you need before you do this.
+## 2. Install the app
+1. Download the `.msix` file and the three `.appx` files from the **[Releases page](../../releases/latest)**. No GitHub account needed.
+2. On your PC open the Device Portal: `https://<your-xbox-ip>:11443`.
+3. Use **Add** under **My games & apps**, choose the `.msix` file, add the three `.appx` files as dependencies and start.
 
-This is a hobby project, so new builds are posted now and then, whenever there is something worth sharing. Every version stays on the **[Releases page](../../releases)**, so you can always find an older one.
+**Updating:** install the new version over the old one. Your systems stay. **Do not uninstall the app**, that can delete them. An older version cannot be installed over a newer one.
 
-## First start
-1. Open **Install Other OS** on the Xbox, then press **Settings**.
-2. Pick a disk size and press **Create virtual disk**.
-3. Put your Linux ISO into the app's storage folder using the Device Portal (see below).
-4. Turn **Network** on in Settings if you want internet inside Linux.
-5. Back on the main menu press **Boot from ISO** and install your distro. A light, minimal install works best (Debian with the text installer and XFCE was used for testing).
-6. After the install, use **Start Linux from disk**.
-
-### Putting the ISO file on the Xbox (Device Portal)
-1. On your PC open the Device Portal: `https://<your-xbox-ip>:11443`.
-2. In the left menu click **File explorer**.
-3. Click **LocalAppData**, then click **Microsoft.MicrosoftEdge.XboxVmHost_xkj04xcm6e7n4**, then click **LocalState**.
-4. Under *Upload a file to the current folder* click **Choose file**, pick your `.iso`, then click **Upload**. Big ISOs take a few minutes. Wait until the upload finishes.
-5. The file must sit directly in **LocalState** (not in a sub-folder) and its name must end in `.iso`.
-6. In the app press **Show storage folder** to check that the ISO is listed. **Boot from ISO** uses the newest ISO in that folder.
-
-(You can also try **Pick ISO file** in Settings to copy an ISO from a USB drive or another folder into the same place. This button has not been tested yet, but it should work. If it does not, use the Device Portal steps above.)
-
-## Menu
-| Button | What it does |
-| --- | --- |
-| Resume saved state | Continue exactly where you pressed the save hotkey |
-| Start Linux from disk | Boot the installed system (asks before throwing away a saved state) |
-| Boot from ISO | Boot the newest ISO in the app folder, to install or try Linux |
-| Show storage folder | Lists the files in the app's storage |
-| Settings | CPU type, code cache, CPUs, virtual RAM, network, disk and screen size |
-
-The defaults are the recommended settings. Change one setting at a time.
+## 3. Install Linux
+1. Put the ISO file on the Xbox: in the Device Portal open **File explorer > LocalAppData > "Install Other OS" > LocalState** and upload it. (The full name next to it starts with Microsoft.MicrosoftEdge.XboxVmHost.) Or copy it from a USB drive in step 3.
+2. Open **Install Other OS**. For internet, turn **Network** on in **Settings**.
+3. Press **Machine**, then **+ New machine**. Choose the disk size and the ISO file. If you see **Move ISO to Dev storage**, press it to save room.
+4. Press **Create and start the installer** and install the system. **Leave the option to install GRUB turned on**, or the system cannot start.
+5. When it asks you to remove the installation medium, press **Ctrl + Alt + Shift + E** twice.
+6. **After the first start, shut Linux down once and press Start again.** The installer uses about 500 MB of extra memory, and the Xbox only gets it back when the virtual PC has been closed completely.
 
 ## Keys while Linux is running
 Hold **Ctrl + Alt + Shift**, then press:
-- **V** save the state of the virtual PC and return to the menu
-- **S** take a screenshot (saved in LocalState\screenshots)
-- **Q** stop the virtual PC
-- **D** show or hide the input counters
 
-## Save state
-Ctrl + Alt + Shift + V stops the virtual PC, saves its memory and devices to a file, and returns to the menu. **Resume saved state** loads it again, even after the app was closed. There is one saved state at a time. It is used up when you resume it, because Linux changes the disk afterwards. It is only valid for the same app version and an unchanged disk file.
+| Key | What it does |
+| --- | --- |
+| **Q** | Stop safely. Press it again to stop at once |
+| **E** | Take the ISO file out and restart (press it twice) |
+| **K** | Restart a frozen desktop |
+| **S** | Screenshot, saved in `LocalState\screenshots` |
 
-## Good to know
-- The virtual PC stops when the app leaves the foreground (Guide button, Home). Use save state first.
-- QEMU can run once per app start; the app restarts itself when the virtual PC ends.
-- GPU drawing is experimental (see *Current state*). Without it, drawing is done in software: a light desktop such as XFCE works, heavy 3D does not.
-- The Linux network card can change name when virtual devices change (for example `ens3` becomes `ens4`). If the network stops working after changing settings, look at `ip a` and fix the name in `/etc/network/interfaces`.
-- Memory limit is set by the Xbox. Four CPUs or very large RAM settings can crash the app.
+## Controller
+| Button | What it does |
+| --- | --- |
+| Left stick / right stick | Mouse / scroll |
+| A / B | Left click / right click |
+| Y | On-screen keyboard |
+| D-pad, X, Menu, View | Arrow keys, Backspace, Enter, Esc |
+
+## Tips
+- **The defaults are the recommended settings.** Change one at a time.
+- **Best for** light desktops such as XFCE.
+- **Linux Mint:** run this once for more video and sound formats: `sudo apt update && sudo apt install mint-meta-codecs`
+- **Deleted big files, but the Xbox storage is still full?** Run `sudo fstrim -av`. It gives the empty space back and deletes nothing.
+- **Files from your PC:** turn **Shared folder** on in Settings and upload files to `LocalState\shared` (up to 1950 MB). Linux sees them as a read-only drive called SHARED.
+- **SSH / FileZilla:** turn **PC access** on in Settings, then connect to the Xbox on port **2222**. Linux needs an SSH server for this.
+- The virtual PC stops when you leave the app. Shut Linux down first.
+- Something went wrong? **Export log** on the main screen helps to find the reason.
+
+This is a hobby project, so new builds are posted now and then. Older versions stay on the **[Releases page](../../releases)**.
 
 ## Contact
 Steam: [YoCanIGetUhhhh](https://steamcommunity.com/profiles/76561198072420605)
 
-Progress posts: [Xbox VM running Linux](https://www.reddit.com/r/XboxRetailHomebrew/comments/1x1xrli/xbox_vm_running_linux/) and [Xbox VM update](https://www.reddit.com/r/XboxRetailHomebrew/comments/1x2pidd/xboxvmupdate/) on r/XboxRetailHomebrew.
+Older progress posts: [Xbox VM running Linux](https://www.reddit.com/r/XboxRetailHomebrew/comments/1x1xrli/xbox_vm_running_linux/) and [Xbox VM update](https://www.reddit.com/r/XboxRetailHomebrew/comments/1x2pidd/xboxvmupdate/) on r/XboxRetailHomebrew.
+
+## Special thanks
+- **el_trash_panda** on r/XboxRetailHomebrew, for the tip that made the mouse work in the app. **THANK YOU!**
+- **muriloprimata**, for the on-screen keyboard and controller button ideas. **THANK YOU!**
+- **gwashark**, for the ideas for moving the mouse with the controller. **THANK YOU!**
 
 ## License and credits
 This project is released under the **GNU General Public License v2** (see `LICENSE`), the same license as QEMU. `LICENSE` also lists the licenses of the other parts the app is built from.
 - [QEMU](https://www.qemu.org/) (GPL-2.0) and [libslirp](https://gitlab.freedesktop.org/slirp/libslirp) (BSD-3-Clause) provide the emulation and the user-mode network.
 - [virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer) and [libepoxy](https://github.com/anholt/libepoxy) (MIT) provide the optional GPU drawing.
 - [ANGLE](https://github.com/google/angle) (BSD-3-Clause) turns OpenGL ES into Direct3D 11 on the Xbox.
+- The decoders of [FFmpeg](https://ffmpeg.org/) (LGPL-2.1 or later) and [dav1d](https://code.videolan.org/videolan/dav1d) (BSD-2-Clause) play videos for Linux.
 - Tux the penguin is the Linux mascot.
 
 ---

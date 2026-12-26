@@ -11,6 +11,18 @@ on:
         description: "Only when the QEMU box is unticked: the number of an earlier run whose QEMU files should be reused (the number at the end of that run's web address)."
         type: string
         default: ""
+      angle_run:
+        description: "Optional: the run number at the end of a 'Build new ANGLE for Xbox' run's web address; its DLLs are added for the 'GPU (new ANGLE)' screen option."
+        type: string
+        default: ""
+      qemu_ref:
+        description: "QEMU version to build (only when the QEMU box is ticked). Default v10.0.0 (the version known to work on the Xbox). v11.2.0 used to stop at start because of the sound driver (fixed in 1.2.85.0)."
+        type: string
+        default: "v10.0.0"
+      pgo:
+        description: "Also build the extra engines (QEMU 10.0 Turbo, QEMU 10.0 PGO) into the package, smoke-test each on the build machine and compare their speed. Adds about an hour."
+        type: boolean
+        default: true
       make_release:
         description: "Also publish the finished package as a public Release (a download page anyone can use without a GitHub account)."
         type: boolean
@@ -20,7 +32,11 @@ jobs:
   qemu:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.with_qemu }}
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      # name = engine label, ref = QEMU version, flavor = normal or pgo (profile-guided). "normal" uses the qemu_ref input.
+      matrix: ${{ fromJSON((github.event_name != 'workflow_dispatch' || inputs.pgo) && '{"include":[{"name":"normal","ref":"v10.0.0","flavor":"normal"},{"name":"pgo","ref":"v10.0.0","flavor":"pgo"},{"name":"turbo","ref":"v10.0.0","flavor":"pgo"}]}' || '{"include":[{"name":"normal","ref":"v10.0.0","flavor":"normal"}]}') }}
     defaults:
       run:
         shell: msys2 {0}
@@ -45,13 +61,16 @@ jobs:
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-libslirp
             mingw-w64-ucrt-x86_64-ccache
+            mingw-w64-ucrt-x86_64-gdb
 
       - name: Restore the compiled QEMU files from earlier builds
+        if: ${{ matrix.flavor == 'normal' }}
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-qemu-${{ github.run_id }}
+          key: ccache-qemu-${{ matrix.name }}-${{ github.run_id }}
           restore-keys: |
+            ccache-qemu-${{ matrix.name }}-
             ccache-qemu-
 
       - name: Point the compile cache at that folder
@@ -61,17 +80,35 @@ jobs:
           echo "CCACHE_MAXSIZE=1500M" >> "$E"
           echo "CCACHE_BASEDIR=$(cygpath -u "$GITHUB_WORKSPACE")" >> "$E"
           echo "CCACHE_NOHASHDIR=1" >> "$E"
+          # The PGO engine is compiled twice with profile flags; the cache would only get in the way there.
+          if [ "${{ matrix.flavor }}" = "pgo" ]; then echo "CCACHE_DISABLE=1" >> "$E"; fi
 
       - name: Install the Python helper QEMU needs
         run: python -m pip install --break-system-packages pycotap
+
+      - name: Video decoders from an earlier build
+        uses: actions/cache@v4
+        with:
+          path: video-libs
+          key: video-libs-${{ hashFiles('native/video/build_decoders.sh') }}
+
+      - name: Build the video decoders (H.264, VP9, AV1)
+        run: |
+          pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-nasm
+          bash native/video/build_decoders.sh libs
 
       - name: Build virglrenderer (translates the guest's graphics calls) as a static library
         run: |
           set -eo pipefail
           pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-python-yaml mingw-w64-ucrt-x86_64-libepoxy
-          git clone --depth 1 https://gitlab.freedesktop.org/virgl/virglrenderer.git virgl-src
+          # A fixed version (1.3.0), the one that all tests are made with
+          V=https://gitlab.freedesktop.org/virgl/virglrenderer.git
+          git -c core.autocrlf=false clone -q --depth 1 --branch 1.3.0 $V virgl-src || git -c core.autocrlf=false clone -q --depth 1 --branch virglrenderer-1.3.0 $V virgl-src
+          (cd virgl-src && sha256sum -c --quiet ../native/video/virgl-1.3.0.sha256 2>/dev/null | head -20 && echo "files compared with the tested version: $(find src meson.build meson_options.txt -type f | wc -l) here, $(wc -l < ../native/video/virgl-1.3.0.sha256) in the list")
           git -C virgl-src log -1 --format='virglrenderer commit %h %ad' --date=short
           python native/patch_virgl_for_angle.py || { echo "VIRGL PATCH FAILED"; cat virgl-patch.txt 2>/dev/null; echo "::error title=virglrenderer patch failed::$(head -c 1500 virgl-patch.txt 2>/dev/null | tr '\n' ' ')"; exit 1; }
+          python native/video/patch_video.py virgl-src native/video
+          bash native/video/build_decoders.sh glue
           # Windows has no <sys/ioccom.h> (Linux/BSD DRM header). The ioctls are never used here, so a stand-in is enough to compile.
           mkdir -p shim/sys
           cat > shim/sys/ioccom.h <<'HDREOF'
@@ -85,14 +122,19 @@ jobs:
           #endif
           HDREOF
           cd virgl-src
-          CFLAGS="-I$PWD/../shim" meson setup build --prefix="$MSYSTEM_PREFIX" -Dtests=false -Dplatforms=egl --default-library=static
+          CFLAGS="-I$PWD/../shim" meson setup build --prefix="$MSYSTEM_PREFIX" -Dtests=false -Dplatforms=egl -Dvideo=true --default-library=static
           ninja -C build
           ninja -C build install
+          (cd .. && bash native/video/build_decoders.sh link)
           pkg-config --modversion virglrenderer
           pkg-config --static --libs virglrenderer
 
       - name: Get the QEMU source
-        run: git clone --depth 1 --branch v10.0.0 https://github.com/qemu/qemu.git qemu-src
+        env:
+          QEMU_REF: ${{ matrix.name == 'normal' && (inputs.qemu_ref || 'v10.0.0') || matrix.ref }}
+        run: |
+          echo "Building QEMU $QEMU_REF"
+          git clone --depth 1 --branch "$QEMU_REF" https://github.com/qemu/qemu.git qemu-src
 
       - name: Rename QEMU's main() so start-up code only runs once
         run: |
@@ -112,10 +154,28 @@ jobs:
           grep -n "EGL_D3D11_DEVICE_ANGLE skipped" qemu-src/ui/egl-helpers.c
           test "$(grep -c 'EGL_D3D11_DEVICE_ANGLE skipped' qemu-src/ui/egl-helpers.c)" = "1"
 
+      - name: Match our display code to this QEMU version's function names
+        run: |
+          set -e
+          # QEMU 11.2 renamed graphic_hw_update to qemu_console_hw_update; the patch scripts handle their own copies.
+          if grep -q "qemu_console_hw_update(" qemu-src/include/ui/console.h; then
+            sed -i 's/graphic_hw_update(/qemu_console_hw_update(/' native/uwp_display.c
+            # ... and register_displaychangelistener(&dcl) became qemu_console_register_listener(con, &dcl, ops)
+            sed -i 's/register_displaychangelistener(&g_dcl);/qemu_console_register_listener(con, \&g_dcl, \&g_dcl_ops);/' native/uwp_display.c
+            echo "uwp_display.c now uses the QEMU 11.2 console function names"
+          else
+            echo "uwp_display.c keeps graphic_hw_update"
+          fi
+          grep -n "hw_update\|register_" native/uwp_display.c
+
       - name: Make QEMU's OpenGL helper code work with ANGLE (OpenGL ES 3 on Direct3D 11)
         run: |
           set -e
+          python native/patch_qemu_gpu.py
           python native/patch_egl_for_angle.py
+          python native/patch_vvfat_big.py
+          python native/patch_qemu_speed.py
+          python native/patch_qemu_audio.py
 
       - name: Let QEMU's code generator use the memory calls an Xbox app is allowed to use
         run: |
@@ -147,12 +207,35 @@ jobs:
           grep -n "uwp_jit_alloc" qemu-src/tcg/region.c
           grep -n "BytesPerSector = 512" qemu-src/block/file-win32.c
 
+      - name: Engine extras (shader cache, CPU pinning)
+        run: |
+          set -e
+          python native/patch_qemu_extras.py
+          python native/patch_qemu_timer.py
+          python native/patch_qemu_disk.py
+          python native/patch_qemu_gamepad.py
+          python native/patch_qemu_mainloop.py
+          python native/patch_qemu_gputhread.py
+          # The "turbo" engine: our own work on QEMU's code generator (see native/tcg/apply.py)
+          if [ "${{ matrix.name }}" = "turbo" ]; then python native/tcg/apply.py qemu-src; fi
+
       - name: Configure QEMU
         run: |
           set -o pipefail
           mkdir -p qemu-src/build
           cd qemu-src/build
-          ../configure --cc="ccache gcc" --static --target-list=x86_64-softmmu --without-default-features --enable-tcg --enable-slirp --enable-opengl --enable-virglrenderer --disable-werror 2>&1 | tee configure.log
+          # QEMU 11 made the human monitor optional (CONFIG_HMP); the app's save-state bridge needs it. QEMU 10 has no such switch.
+          HMP_OPT=""
+          # (read the help into a file first: this step runs with pipefail, and grep -q ending early would make the pipe "fail")
+          ../configure --help > configure-help.txt 2>&1 || true
+          if grep -q -E "^ +hmp +" configure-help.txt; then HMP_OPT="--enable-hmp"; fi
+          echo "configure --help gave $(wc -l < configure-help.txt) lines; hmp line: $(grep -E '^ +hmp +' configure-help.txt || echo none)"
+          echo "HMP option: '$HMP_OPT'"
+          XC="-O3 -march=znver2 -mtune=znver2"; XL=""
+          # PGO engine, first pass: an instrumented build that records which code runs during the training run.
+          if [ "${{ matrix.flavor }}" = "pgo" ]; then XC="$XC -fprofile-generate -fprofile-update=atomic -Wno-coverage-mismatch -Wno-missing-profile"; XL="-fprofile-generate"; fi
+          echo "compiler flags: $XC   linker flags: $XL"
+          ../configure $HMP_OPT --cc="ccache gcc" --static --target-list=x86_64-softmmu --without-default-features --enable-tcg --enable-slirp --enable-opengl --enable-virglrenderer --enable-vvfat --enable-lto --disable-werror --extra-cflags="$XC" ${XL:+--extra-ldflags="$XL"} 2>&1 | tee configure.log
 
       - name: Build QEMU
         run: |
@@ -160,15 +243,15 @@ jobs:
           cd qemu-src/build
           # The last step (linking the .exe) is expected to fail on a missing iconv library.
           # Everything is compiled by then, and the next step does the final link itself.
-          make -j4 qemu-system-x86_64.exe 2>&1 | tee build.log || echo "NOTE: make reported a problem (expected if only the final link failed)"
+          make -k -j4 qemu-system-x86_64.exe 2>&1 | tee build.log || echo "NOTE: make reported a problem (expected if only the final link failed)"
           ccache -s 2>&1 | tee ccache-stats.txt || true
 
       - name: Keep the compiled QEMU files for the next build
-        if: always()
+        if: ${{ always() && matrix.flavor == 'normal' }}
         uses: actions/cache/save@v4
         with:
           path: .ccache
-          key: ccache-qemu-${{ github.run_id }}
+          key: ccache-qemu-${{ matrix.name }}-${{ github.run_id }}
 
       - name: Find the UWP-allowed function list (WindowsApp.lib)
         shell: pwsh
@@ -178,57 +261,105 @@ jobs:
           "WINDOWSAPP_LIB=$lib" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Turn QEMU into a DLL
+        run: FLAVOR="${{ matrix.flavor == 'pgo' && 'pgo-training' || 'normal' }}" EXTRA_LINK="${{ matrix.flavor == 'pgo' && '-fprofile-generate' || '' }}" bash native/link_dll.sh
+
+      - name: Get a small test Linux (PGO training run and smoke test)
         run: |
           set -e
-          cd qemu-src/build
-          gcc -O2 -c -o uwp_entry.o ../../native/uwp_entry.c
-          gcc -O2 -c -o uwp_shim.o ../../native/uwp_shim.c
-          gcc -O2 -c -o uwp_jit.o ../../native/uwp_jit.c
-          python ../../native/compile_like_qemu.py ../../native/uwp_display.c uwp_display.o
-          # QEMU's own build left the egl-headless display out (no object file for it), so compile it here the same way.
-          python ../../native/compile_like_qemu.py ../ui/egl-headless.c egl_headless.o || echo "NOTE: egl-headless.c did not compile"
-          ls -l egl_headless.o || true
-          rm -f qemu-system-x86_64.exe
-          ninja -d keeprsp qemu-system-x86_64.exe || echo "NOTE: exe link failed again (expected); continuing with the DLL link"
-          ls -l qemu-system-x86_64.exe.rsp
-          echo "Start of the response file:"; head -c 1500 qemu-system-x86_64.exe.rsp; echo
-          python - <<'PYEOF'
-          import re, os
-          s = open("qemu-system-x86_64.exe.rsp").read()
-          s2, n = re.subn(r'(?:"-o"|-o)\s+"?qemu-system-x86_64\.exe"?', '-shared -o qemu.dll uwp_entry.o uwp_shim.o uwp_jit.o uwp_display.o', s)
-          print("replacements:", n)
-          if n != 1:
-              raise SystemExit("could not find the -o option in the response file")
-          # libintl (linked in statically) needs iconv, and the configure step did not add it.
-          import subprocess
-          wa = subprocess.check_output(["cygpath", "-m", os.environ["WINDOWSAPP_LIB"]]).decode().strip()
-          # WindowsApp.lib goes last, so it only supplies what nothing else does (VirtualAllocFromApp and friends).
-          s2 = s2.rstrip() + "\n-Wl,--wrap=exit\n-Wl,-Bstatic\n-liconv\n-Wl,-Bdynamic\n\"" + wa + "\"\n"
-          # QEMU's build did not compile the egl-headless display; we compiled it ourselves (egl_headless.o).
-          extra = ["egl_headless.o"] if os.path.exists("egl_headless.o") else []
-          allnames = []
-          for root, dirs, files in os.walk("."):
-              for f in files:
-                  if ("egl" in f or "virtio-gpu" in f or "virtio-vga" in f) and f.endswith((".obj", ".o")):
-                      allnames.append(f)
-          print("extra objects for the link:", extra)
-          open("forced-objects.txt", "w").write(" ".join(extra) + "\n\nall candidates: " + " ".join(sorted(allnames)) + "\n")
-          open("qemu-dll-plain.rsp", "w").write(s2)
-          s2 = "\n".join('"%s"' % x for x in extra) + "\n" + s2
-          open("qemu-dll.rsp", "w").write(s2)
-          PYEOF
-          set +e
-          cc -m64 @qemu-dll.rsp > dll-link.log 2>&1
-          rc=$?
-          set -e
-          if [ $rc -ne 0 ]; then
-            echo "FORCED-OBJECT LINK FAILED (code $rc); linking again without the forced objects"
-            echo "FORCED-OBJECT LINK FAILED (code $rc), fell back to a plain link" > forced-link-status.txt
-            cc -m64 @qemu-dll-plain.rsp
-          else
-            echo "forced-object link OK" > forced-link-status.txt
+          mkdir -p pgo-tools
+          cd pgo-tools
+          curl -fsSL --retry 3 -o vmlinuz http://deb.debian.org/debian/dists/stable/main/installer-amd64/current/images/netboot/debian-installer/amd64/linux
+          BASE=https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64
+          MINI=$(curl -fsSL --retry 3 "$BASE/latest-releases.yaml" | grep -o 'alpine-minirootfs-[0-9.]*-x86_64\.tar\.gz' | head -1 || true)
+          if [ -n "$MINI" ]; then curl -fsSL --retry 3 -o rootfs.tar.gz "$BASE/$MINI"; else curl -fsSL --retry 3 -o rootfs.tar.gz https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-minirootfs-3.21.3-x86_64.tar.gz; fi
+          # The "turbo" engine also trains on JavaScript (Node.js) and on real Firefox; its files are used for the speed comparison too.
+          EXTRA=""
+          if [ "${{ matrix.name }}" = "turbo" ]; then
+            python ../native/pgo/make_node_tar.py ../native/pgo/web.js extra.tar; EXTRA=extra.tar
+            U=http://archive.ubuntu.com/ubuntu
+            python ../native/pgo/make_deb_initrd.py ff.cpio ../native/pgo/init-ff.sh $U focal,focal-updates main,universe firefox,busybox-static,fontconfig,fonts-dejavu-core,libc-bin ../native/pgo/ff.html=ff.html
+            python ../native/pgo/make_deb_initrd.py small.cpio ../native/pgo/init-small.sh $U focal main busybox-static
+            python ../native/pgo/get_kernel.py vmlinuz-ff $U noble-updates
+            rm -rf deb-cache
           fi
-          ls -l qemu.dll
+          python ../native/pgo/make_initrd.py rootfs.tar.gz ../native/pgo/init.sh initrd.gz $EXTRA
+          gcc -O2 -static -o pgo_runner.exe ../native/pgo/pgo_runner.c
+          ls -l
+
+      - name: "PGO: training run (boots the small Linux and runs CPU tests on the instrumented engine)"
+        if: ${{ matrix.flavor == 'pgo' }}
+        timeout-minutes: 60
+        run: |
+          set -e
+          # absolute Windows-style paths: the runner and QEMU are Windows programs, and the commands below run from pgo-tools
+          BIOS=$(cygpath -m "$PWD/qemu-src/pc-bios")
+          DLL=$(cygpath -m "$PWD/qemu-src/build/qemu.dll")
+          ls -l "$(cygpath -u "$DLL")"
+          objdump -p qemu-src/build/qemu.dll | grep "DLL Name" | sort -u
+          cd pgo-tools
+          CPU=max
+          if [ "${{ matrix.name }}" = "turbo" ]; then CPU=max,-la57,-pku,-3dnow,-3dnowext; fi   # as the app's "CPU tuning" does
+          for round in 1 2; do
+            rm -f train-serial.txt
+            run=(./pgo_runner.exe "$DLL" train-out-$round.txt qemu-system-x86_64 -L "$BIOS" -M pc,usb=off,hpet=off -accel tcg,thread=multi,tb-size=512 -cpu $CPU -smp 4 -m 1536 -nodefaults -display none -monitor none -serial file:train-serial.txt -kernel vmlinuz -initrd initrd.gz -append "console=ttyS0 rdinit=/init quiet panic=-1" -no-reboot)
+            if ! "${run[@]}"; then
+              tail -n 20 train-out-$round.txt
+              echo "--- the engine crashed; once more with a report about the place:"
+              gcc -O2 -static -o crash_runner.exe ../native/pgo/crash_runner.c; nm -n "$(cygpath -u "$DLL")" | grep -i " t " > syms.txt
+              timeout 900 ./crash_runner.exe "${run[@]:1}" > crash.txt 2>&1 || true; python ../native/pgo/crash_names.py crash.txt syms.txt | head -90
+              echo "--- and under the debugger (without the memory table, which causes exceptions on purpose):"
+              UWP_FLAT=0 timeout 900 gdb -q -batch -ex "set pagination off" -ex "set print thread-events off" -ex run -ex "bt 14" -ex "info registers" \
+                -ex "x/30i \$pc-70" -ex "x/40gx \$rsp" -ex "thread apply all bt 5" --args "${run[@]}" 2>&1 | grep -v "^\[New Thread\|^\[Thread .* exited" | tail -n 170
+              exit 1
+            fi
+            echo "--- round $round results:"; grep -a "BENCH" train-serial.txt || { echo "no results"; tail -c 3000 train-serial.txt; cat train-out-$round.txt; exit 1; }
+          done
+          if [ -f ff.cpio ]; then
+            rm -f train-ff.txt
+            ./pgo_runner.exe "$DLL" train-out-ff.txt qemu-system-x86_64 -L "$BIOS" -M pc,usb=off,hpet=off -accel tcg,thread=multi,tb-size=512 -cpu $CPU -smp 4 -m 2560 -nodefaults -display none -monitor none -serial file:train-ff.txt -kernel vmlinuz-ff -initrd small.cpio -drive file=ff.cpio,format=raw,if=virtio,readonly=on -append "console=ttyS0 rdinit=/init rootfstype=ramfs quiet panic=-1 ffruns=2" -no-reboot || true
+            echo "--- Firefox training:"; grep -a "BENCH" train-ff.txt || { echo "::warning::Firefox training gave no results"; tail -c 3000 train-ff.txt; tail -n 20 train-out-ff.txt; }
+          fi
+          cd ..
+          N=$(find qemu-src/build -name '*.gcda' | wc -l)
+          echo "profile files written: $N"
+          if [ "$N" -lt 200 ]; then echo "::error::the training run wrote only $N profile files"; exit 1; fi
+
+      - name: "PGO: rebuild QEMU using the recorded profile"
+        if: ${{ matrix.flavor == 'pgo' }}
+        run: |
+          set -o pipefail
+          cd qemu-src/build
+          # Swap each training flag for one profile-use flag, one word for one word (some commands keep flags in quotes):
+          #   -fprofile-generate -> -fprofile-use, -fprofile-update=atomic -> -fprofile-partial-training (code the
+          #   training never ran keeps normal optimisation), -Wno-coverage-mismatch -> -fprofile-correction
+          sed -i "s/-fprofile-generate/-fprofile-use/g; s/-fprofile-update=atomic/-fprofile-partial-training/g; s/-Wno-coverage-mismatch/-fprofile-correction/g" build.ninja
+          echo "instrumentation flags left in build.ninja: $(grep -c 'fprofile-generate' build.ninja)"
+          echo "profile-use flags in build.ninja: $(grep -c 'fprofile-use' build.ninja)"
+          if grep -q 'fprofile-generate' build.ninja; then echo "::error::build.ninja still has instrumentation flags"; exit 1; fi
+          ninja -k 0 -j4 qemu-system-x86_64.exe 2>&1 | tee build-pgo.log | tail -n 5 || echo "NOTE: exe link failed (expected)"
+
+      - name: "PGO: turn the tuned QEMU into a DLL"
+        if: ${{ matrix.flavor == 'pgo' }}
+        run: |
+          FLAVOR=pgo EXTRA_LINK="" bash native/link_dll.sh
+          G=$(strings qemu-src/build/qemu.dll | grep -c '\.gcda' || true)
+          echo "profile-recording traces left in qemu.dll: $G"
+          if [ "$G" -gt 0 ]; then echo "::error::qemu.dll is still the instrumented training build"; exit 1; fi
+
+      - name: "Smoke test: boot the test Linux on this engine with the Xbox app's devices (debugger catches any crash)"
+        continue-on-error: true
+        timeout-minutes: 45
+        run: bash native/pgo/smoke.sh "${{ matrix.name }} (QEMU ${{ matrix.ref }}, ${{ matrix.flavor }})"
+
+      - name: Keep the smoke test result
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.name }}
+          path: smoke-*.txt
+          retention-days: 90
+          if-no-files-found: ignore
 
       - name: Check the DLL against the UWP-allowed list
         id: audit
@@ -306,6 +437,16 @@ jobs:
             echo '```'
           } >> "$S"
 
+      - name: Build the engine router (a small qemu.dll that loads the normal or PGO engine)
+        if: ${{ matrix.flavor == 'normal' }}
+        continue-on-error: true
+        run: |
+          set -e
+          mkdir -p router
+          gcc -shared -O2 -o router/qemu_router.dll native/uwp_router.c "$(cygpath -u "$WINDOWSAPP_LIB")"
+          if python native/uwp_audit.py router/qemu_router.dll windowsapp_symbols.txt "$MSYSTEM_PREFIX/bin" > router/router-audit.txt 2>&1; then echo "router passed the check"; else cat router/router-audit.txt; rm -f router/qemu_router.dll; exit 1; fi
+          objdump -p router/qemu_router.dll | grep -i "dll name\|qemu_" | head -40
+
       - name: Collect the DLL (only if it passed the check)
         if: always()
         run: |
@@ -319,6 +460,7 @@ jobs:
             done
             ls -l qemudll/pc-bios
             for d in $(ldd qemu-src/build/qemu.dll | grep -i ucrt64 | awk '{print $3}'); do cp "$d" qemudll/; done
+            if [ -f router/qemu_router.dll ]; then mkdir -p qemudll/router; cp router/qemu_router.dll qemudll/router/; fi
             echo "DLL passed the check and was collected."
           else
             echo "DLL did NOT pass the check (or was not built), so it is left out of the app."
@@ -340,13 +482,84 @@ jobs:
       - name: Save the DLL files
         uses: actions/upload-artifact@v4
         with:
-          name: qemudll
+          name: ${{ matrix.name == 'normal' && 'qemudll' || format('qemudll-{0}', matrix.name) }}
           path: qemudll/
-          retention-days: 14
+          retention-days: 90
           if-no-files-found: warn
 
-  build:
+      - name: Function names of the engine (for the addresses in logs)
+        run: nm -n qemu-src/build/qemu.dll | grep -i " t " | gzip -9 > symbols-${{ matrix.name }}.txt.gz || true
+
+      - name: Keep the function names
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: symbols-${{ matrix.name }}
+          path: symbols-${{ matrix.name }}.txt.gz
+          retention-days: 90
+          if-no-files-found: ignore
+
+      - name: "PGO: keep the training tools for the speed comparison"
+        if: ${{ always() && matrix.name == 'turbo' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgo-tools
+          path: |
+            pgo-tools/pgo_runner.exe
+            pgo-tools/vmlinuz
+            pgo-tools/initrd.gz
+            pgo-tools/vmlinuz-ff
+            pgo-tools/small.cpio
+            pgo-tools/ff.cpio
+            pgo-tools/train-*.txt
+          retention-days: 90
+          if-no-files-found: warn
+
+  bench:
     needs: qemu
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || (inputs.with_qemu && inputs.pgo)) }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+      - name: Get the normal engine
+        uses: actions/download-artifact@v4
+        with:
+          name: qemudll
+          path: normal
+      - name: Get the PGO engine
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: qemudll-pgo
+          path: pgo
+      - name: Get the Turbo engine
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: qemudll-turbo
+          path: turbo
+      - name: Get the test Linux
+        uses: actions/download-artifact@v4
+        with:
+          name: pgo-tools
+          path: tools
+      - name: "Speed comparison: every engine, same tests, alternating (3 rounds each)"
+        run: bash native/pgo/bench.sh
+      - name: Save the speed comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: speed-comparison
+          path: bench-results.txt
+          retention-days: 90
+
+  build:
+    needs: [qemu]
     permissions:
       contents: write
       actions: read
@@ -372,9 +585,61 @@ jobs:
           run-id: ${{ inputs.reuse_run }}
           github-token: ${{ github.token }}
 
+      - name: Get the PGO engine (when it was built)
+        if: ${{ github.event_name != 'workflow_dispatch' || (inputs.with_qemu && inputs.pgo) }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: qemudll-pgo
+          path: qemudll-pgo
+
+      - name: Get the Turbo engine (when it was built)
+        if: ${{ github.event_name != 'workflow_dispatch' || (inputs.with_qemu && inputs.pgo) }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: qemudll-turbo
+          path: qemudll-turbo
+
+      - name: Or reuse the PGO engine from an earlier run
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.with_qemu && inputs.reuse_run != '' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: qemudll-pgo
+          path: qemudll-pgo
+          run-id: ${{ inputs.reuse_run }}
+          github-token: ${{ github.token }}
+
+      - name: Or reuse the Turbo engine from an earlier run
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.with_qemu && inputs.reuse_run != '' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: qemudll-turbo
+          path: qemudll-turbo
+          run-id: ${{ inputs.reuse_run }}
+          github-token: ${{ github.token }}
+
       - name: Put the QEMU DLL files next to the app
         shell: pwsh
         run: |
+          # Several engines: each gets its own file name, the small router becomes qemu.dll (Settings picks the engine).
+          # Engines from another QEMU version also bring their own firmware folder.
+          $extra = @(@("qemudll-pgo", "qemu_pgo.dll", ""), @("qemudll-turbo", "qemu_turbo.dll", ""))
+          $have = @($extra | Where-Object { Test-Path "$($_[0])\qemu.dll" })
+          if ((Test-Path qemudll\qemu.dll) -and ($have.Count -gt 0) -and (Test-Path qemudll\router\qemu_router.dll)) {
+            Move-Item qemudll\qemu.dll qemu_normal.dll -Force
+            foreach ($e in $have) {
+              Move-Item "$($e[0])\qemu.dll" $e[1] -Force
+              if ($e[2] -ne "" -and (Test-Path "$($e[0])\pc-bios")) { New-Item -ItemType Directory -Force $e[2] | Out-Null; Get-ChildItem "$($e[0])\pc-bios" | Move-Item -Destination $e[2] -Force }
+              Write-Host "Engine added: $($e[1])"
+            }
+            Move-Item qemudll\router\qemu_router.dll qemu.dll -Force
+            Write-Host "Package carries qemu_normal.dll plus $($have.Count) more engine(s), with the router as qemu.dll"
+          } else {
+            Write-Host "Only the normal engine goes into this package"
+          }
           if (Test-Path qemudll) { Get-ChildItem qemudll -Filter *.dll | Move-Item -Destination . -Force }
           if (Test-Path qemudll\pc-bios) { New-Item -ItemType Directory -Force pc-bios | Out-Null; Get-ChildItem qemudll\pc-bios | Move-Item -Destination pc-bios -Force }
           if (Test-Path pc-bios) { Get-ChildItem pc-bios | Format-Table Name, Length }
@@ -397,6 +662,24 @@ jobs:
           Write-Host "Using $($egl.FullName)"
           Write-Host "Using $($gles.FullName)"
           Get-ChildItem libEGL.dll, libGLESv2.dll | Format-Table Name, Length
+
+      - name: Get the newer ANGLE built by the "Build new ANGLE" workflow
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.angle_run != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: angle-new
+          path: angle-new-dl
+          run-id: ${{ inputs.angle_run }}
+          github-token: ${{ github.token }}
+
+      - name: Put the newer ANGLE next to the app (as libEGL_new.dll / libGLESv2_new.dll)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.angle_run != '' }}
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem angle-new-dl -File -Filter *_new.dll
+          if ($files.Count -lt 2) { Write-Host "::error::angle-new download has no *_new.dll files: $((Get-ChildItem angle-new-dl).Name -join ', ')"; exit 1 }
+          Copy-Item $files.FullName . -Force
+          Write-Host "::notice title=Newer ANGLE added::$(($files | ForEach-Object { $_.Name + ' ' + $_.Length }) -join ' | ')"
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
@@ -438,11 +721,18 @@ jobs:
           /p:PackageCertificatePassword=xboxdev
           /p:AppxPackageDir="$env:GITHUB_WORKSPACE\out\"
 
+      - name: Keep only what the Xbox needs (the app and the x64 dependencies)
+        shell: pwsh
+        run: |
+          Get-ChildItem out -Recurse -Directory | Where-Object { $_.Parent.Name -eq 'Dependencies' -and $_.Name -ne 'x64' } | Remove-Item -Recurse -Force
+          Get-ChildItem out -Recurse -File | Where-Object { $_.Extension -in '.appxsym', '.msixsym' } | Remove-Item -Force
+          Write-Host "Package contents:"; Get-ChildItem out -Recurse -File | ForEach-Object { Write-Host ("  " + $_.FullName.Substring((Resolve-Path out).Path.Length)) }
+
       - name: Upload the package
         uses: actions/upload-artifact@v4
         with:
           name: XboxVmHost-package
-          retention-days: 14
+          retention-days: 90
           path: |
             out/**
             XboxVmHostTest.cer

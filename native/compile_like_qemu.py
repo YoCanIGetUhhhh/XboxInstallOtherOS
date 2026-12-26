@@ -11,9 +11,19 @@ src, out = sys.argv[1], sys.argv[2]
 # On Windows meson names object files .obj, on Linux .o
 target = "libcommon.a.p/ui_console.c.obj"
 if subprocess.call(["ninja", "-t", "targets", "all"], stdout=open("ninja_targets.tmp", "w")) == 0:
-    names = [l.split(":")[0] for l in open("ninja_targets.tmp") if l.startswith("libcommon.a.p/ui_console.c.o")]
-    if names:
-        target = names[0]
+    # QEMU 10 builds ui/console.c inside libcommon.a, QEMU 11 inside another library (libsystem.a or a separate ui one),
+    # so accept any library folder and prefer .obj (Windows) / .o names for ui_console.c.
+    # Find QEMU's own object for ui/console.c, wherever this QEMU version puts it:
+    #   QEMU 10: libcommon.a.p/ui_console.c.obj   QEMU 11.0: libsystem.a.p/ui_console.c.obj   QEMU 11.2: a "qemuui" library
+    all_targets = [l.split(":")[0] for l in open("ninja_targets.tmp") if ":" in l]
+    pat = re.compile(r"(^|/)(?:lib[A-Za-z0-9_+-]*\.a\.p/)(?:ui_)?console\.c\.o(?:bj)?$")
+    names = [n for n in all_targets if pat.search(n)]
+    print("compile_like_qemu: targets mentioning console.c: " + ", ".join(n for n in all_targets if "console.c" in n)[:600])
+    if not names:
+        sys.exit("could not find the ui console.c object among ninja's targets")
+    names.sort(key=lambda n: (("qemuui" not in n and "libsystem" not in n), n))
+    target = names[0]
+    print("compile_like_qemu: using target " + target)
 lines = subprocess.check_output(["ninja", "-t", "commands", target], text=True).strip().splitlines()
 cmd = lines[-1]
 # On Windows meson puts quotes around every flag, so allow optional quotes everywhere.

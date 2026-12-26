@@ -44,7 +44,7 @@
 
             <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,6">
                 <TextBlock Text="Install Other OS" FontSize="30" FontWeight="SemiBold" Foreground="#272727"/>
-                <TextBlock Text="Hold Ctrl + Alt + Shift, then press Q to stop, or S for a screenshot, V to save state"
+                <TextBlock Text="Hold Ctrl + Alt + Shift, then: Q stop safely, K restart a frozen desktop, M mouse for games, B sound test, S screenshot, V save state, E eject ISO"
                            FontSize="13" FontWeight="SemiBold" Foreground="#7A3E00" TextWrapping="Wrap"/>
             </StackPanel>
 
@@ -81,12 +81,12 @@
             </Border>
 
             <StackPanel Grid.Row="2" Grid.Column="0">
-                <Button x:Name="BootDiskButton" Content="Start Linux from disk" Style="{StaticResource MainButton}"
+                <Button x:Name="MachineButton" Content="Machine" Style="{StaticResource MainButton}"
+                        Click="MachineButton_Click"/>
+                <Button x:Name="BootDiskButton" Content="Start" Style="{StaticResource MainButton}"
                         Click="BootDiskButton_Click"/>
                 <Button x:Name="ResumeButton" Content="Resume saved state" Style="{StaticResource MainButton}"
                         Click="ResumeButton_Click"/>
-                <Button x:Name="BootIsoButton" Content="Boot from ISO (install or try Linux)" Style="{StaticResource MenuButton}"
-                        Click="BootIsoButton_Click"/>
                 <Button x:Name="ListFilesButton" Content="Show storage folder" Style="{StaticResource MenuButton}"
                         Click="ListFilesButton_Click"/>
             </StackPanel>
@@ -117,7 +117,7 @@
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="150"/>
                 </Grid.RowDefinitions>
-                <Grid Grid.Row="0">
+                <Grid x:Name="LogPart" Grid.Row="0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
@@ -145,77 +145,258 @@
                                 Margin="0" Click="SpeedSettingsButton_Click"/>
                     </Grid>
                 </Grid>
+                <!-- "Machine: ..." opens this in place of the messages: the list of machines, or the form for a new one. See Machines.cs. -->
+                <Grid x:Name="MachinePart" Grid.Row="0" Visibility="Collapsed" KeyDown="MachinePart_KeyDown">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Border Grid.Row="0" Background="#CC000000" CornerRadius="6" Padding="12,8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Grid x:Name="MachineListPart" Grid.Row="0">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Your machines" FontSize="20" FontWeight="SemiBold" Foreground="White" Margin="6,0,0,8"/>
+                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel x:Name="MachineList" Margin="0,0,12,0"/>
+                                </ScrollViewer>
+                            </Grid>
+                            <ScrollViewer x:Name="NewMachinePart" Grid.Row="0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="New machine" FontSize="20" FontWeight="SemiBold" Foreground="White" Margin="6,0,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="100"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="Name" FontSize="15" Foreground="#B9B9B9" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                        <TextBox Grid.Row="0" Grid.Column="1" x:Name="NewNameBox" MaxLength="40" FontSize="15" Margin="0,0,0,4" TextChanged="NewNameBox_TextChanged"/>
+                                        <TextBlock Grid.Row="1" Text="Disk size" FontSize="15" Foreground="#B9B9B9" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                        <Grid Grid.Row="1" Grid.Column="1" Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="64"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button x:Name="NewSizeLess" Content="&#x2212;" AutomationProperties.Name="Smaller disk" Style="{StaticResource MenuButton}" HorizontalContentAlignment="Center" FontSize="20" FontWeight="Bold" Margin="0" Padding="0,1" Background="#2E7D5B" Click="NewSizeLess_Click"/>
+                                            <Border Grid.Column="1" Background="#474644" Margin="4,0">
+                                                <TextBlock x:Name="NewSizeText" FontSize="18" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <Button Grid.Column="2" x:Name="NewSizeMore" Content="+" AutomationProperties.Name="Bigger disk" Style="{StaticResource MenuButton}" HorizontalContentAlignment="Center" FontSize="20" FontWeight="Bold" Margin="0" Padding="0,1" Background="#2E7D5B" Click="NewSizeMore_Click"/>
+                                        </Grid>
+                                        <TextBlock Grid.Row="2" Text="Where" FontSize="15" Foreground="#B9B9B9" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                        <Button Grid.Row="2" Grid.Column="1" x:Name="NewAreaButton" Style="{StaticResource MenuButton}" Margin="0,0,0,4" Padding="14,3" Background="#474644" Click="NewAreaButton_Click"/>
+                                        <TextBlock Grid.Row="3" Text="ISO file" FontSize="15" Foreground="#B9B9B9" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                        <Button Grid.Row="3" Grid.Column="1" x:Name="NewIsoButton" Style="{StaticResource MenuButton}" Margin="0,0,0,4" Padding="14,3" Background="#474644" Click="NewIsoButton_Click"/>
+                                        <Grid Grid.Row="4" Grid.ColumnSpan="2" Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="MoveIsoCol" Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button x:Name="MoveIsoButton" AutomationProperties.Name="Move this ISO to the Dev storage" Content="Move ISO to Dev storage" Style="{StaticResource MenuButton}" FontSize="14" Margin="0,0,4,0" Padding="6,4" HorizontalContentAlignment="Center" Background="#474644" Click="MoveIsoButton_Click"/>
+                                            <Button Grid.Column="1" x:Name="CopyIsoButton" AutomationProperties.Name="Copy an ISO from a USB drive" Content="Copy ISO from USB" Style="{StaticResource MenuButton}" FontSize="14" Margin="0" Padding="6,4" HorizontalContentAlignment="Center" Background="#474644" Click="CopyIsoButton_Click"/>
+                                        </Grid>
+                                    </Grid>
+                                    <TextBlock x:Name="NewSpaceText" FontSize="14" Foreground="#E8A317" TextWrapping="Wrap" Margin="6,0,0,5"/>
+                                    <Button x:Name="CreateMachineButton" Content="Create and start the installer" Style="{StaticResource MainButton}" FontSize="18" Padding="14,4,14,6" Margin="0" Click="CreateMachineButton_Click"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <TextBlock x:Name="MachineMsg" Grid.Row="1" FontSize="14" Foreground="#BFE8D5" TextWrapping="Wrap" Margin="6,6,6,0"/>
+                        </Grid>
+                    </Border>
+                    <Grid Grid.Row="1" Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="1.45*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" x:Name="RenameButton" Padding="12,1" Content="Rename" Style="{StaticResource MenuButton}" Margin="0" Click="RenameButton_Click"/>
+                        <Button Grid.Column="2" x:Name="DeleteMachineButton" Padding="12,1" Content="Delete" Style="{StaticResource MenuButton}" Margin="0" Click="DeleteMachineButton_Click"/>
+                        <Button Grid.Column="4" x:Name="IsoBootButton" Padding="12,1" Content="Boot from ISO" Style="{StaticResource MenuButton}" Margin="0" Click="IsoBootButton_Click"/>
+                        <Button Grid.Column="6" x:Name="MachineBackButton" Padding="12,1" Content="Back" Style="{StaticResource MainButton}" Margin="0" Click="MachineBackButton_Click"/>
+                    </Grid>
+                </Grid>
             </Grid>
+            <!-- How full the storage is, just above the box with the credits. Its place and width: CreditBox_SizeChanged in Storage.cs. -->
+            <Button x:Name="StorageChart" Grid.RowSpan="4" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Height="98"
+                    Visibility="Collapsed" UseSystemFocusVisuals="True" PointerMoved="StorageChart_PointerMoved" PointerExited="StorageChart_PointerExited"
+                    GotFocus="StorageChart_GotFocus" LostFocus="StorageChart_LostFocus" KeyDown="StorageChart_KeyDown">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="#B3000000" CornerRadius="6">
+                            <ContentPresenter HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                        </Border>
+                    </ControlTemplate>
+                </Button.Template>
+                <!-- Not hit by the pointer: the slices are drawn anew under it, only the box itself takes part -->
+                <Grid IsHitTestVisible="False">
+                    <Canvas x:Name="ChartCanvas" Width="108" Height="98" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                    <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock x:Name="ChartTitle" FontSize="14" Foreground="White" HorizontalAlignment="Right"/>
+                        <TextBlock x:Name="ChartUsed" FontSize="13" Foreground="White" HorizontalAlignment="Right"/>
+                        <TextBlock x:Name="ChartFree" FontSize="12" Foreground="#CCFFFFFF" HorizontalAlignment="Right"/>
+                    </StackPanel>
+                </Grid>
+            </Button>
+            <Border x:Name="ChartPopup" Grid.RowSpan="4" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="190" Height="80"
+                    Visibility="Collapsed" IsHitTestVisible="False" Background="#FCFCFC" BorderBrush="#404040" BorderThickness="1" CornerRadius="5" Padding="12,6">
+                <StackPanel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Rectangle x:Name="ChartPopupColor" Width="11" Height="11" Margin="0,0,7,0"/>
+                        <TextBlock x:Name="ChartPopupName" FontSize="14" FontWeight="Bold" Foreground="#212121" MaxWidth="146" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ChartPopupSize" FontSize="13" Foreground="#212121" Margin="0,2,0,0"/>
+                    <TextBlock x:Name="ChartPopupWhat" FontSize="12" Foreground="#4D4D4D" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
         </Grid>
 
         <!-- Settings page. Opened with the "Settings" button; "Back" returns to the main menu. -->
-        <Grid x:Name="SettingsGrid" Visibility="Collapsed" Margin="48,14,48,14" HorizontalAlignment="Stretch">
+        <Grid x:Name="SettingsGrid" Visibility="Collapsed" Margin="48,14,48,14" HorizontalAlignment="Stretch" KeyDown="SettingsGrid_KeyDown">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="28"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0">
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
                 <TextBlock Text="Settings" FontSize="30" FontWeight="SemiBold" Foreground="#272727"/>
                 <TextBlock x:Name="SpeedNote" FontSize="13" FontWeight="SemiBold" Foreground="#7A3E00" TextWrapping="Wrap" Margin="0,0,0,8"/>
 
                 <Button x:Name="CpuModelButton" Content="CPU type" Style="{StaticResource MainButton}" Click="CpuModelButton_Click"/>
-                <TextBlock Text="qemu64 is the fastest and the recommended choice. Nehalem is an older, more cautious option."
+                <TextBlock Text="max is the recommended choice: same speed as qemu64 on the Xbox and runs more programs (Wine, Lutris). qemu64, Nehalem and Haswell-noTSX are older, more cautious options."
                            FontSize="12" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,6"/>
 
                 <Button x:Name="TbButton" Content="Code cache" Style="{StaticResource MainButton}" Click="TbButton_Click"/>
-                <TextBlock Text="Memory for translated code. 128 MB is the recommended size. Virtual RAM plus this must fit inside the Xbox app limit."
+                <TextBlock Text="Memory for translated code. 768 MB is the recommended size (big programs like Firefox start faster). 1024 is for testing. Virtual RAM plus this must fit inside the Xbox app limit: if the app crashes, lower one of them."
                            FontSize="12" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,6"/>
 
                 <Button x:Name="CpusButton" Content="Number of CPUs" Style="{StaticResource MainButton}" Click="CpusButton_Click"/>
-                <TextBlock Text="2 CPUs run much faster than 1 and are recommended. More than 2 can crash the app on the Xbox."
+                <TextBlock Text="3 CPUs is the recommended choice: the Xbox gives the app 3 full cores, and with Pin CPUs on each CPU gets its own core (measured faster than 4). 4 works too; 5 and 6 give no gain."
                            FontSize="12" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,6"/>
 
                 <Button x:Name="DiskModeButton" Content="Disk type" Style="{StaticResource MainButton}" Click="DiskModeButton_Click"/>
-                <TextBlock Text="IDE is the old safe type. Virtio is faster. Fast install also skips safe-writing, only for installing: a crash can corrupt the disk."
+                <TextBlock Text="Virtio is the recommended type (faster). IDE is the old, most compatible type. Fast install also skips safe-writing, only for installing: a crash can corrupt the disk."
                            FontSize="12" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,6"/>
 
                 <Button x:Name="ScreenSizeButton" Content="Screen size" Style="{StaticResource MainButton}" Click="ScreenSizeButton_Click"/>
-                <TextBlock Text="A smaller screen means less drawing work for the CPU. Auto lets Linux choose."
+                <TextBlock Text="GPU direct (new ANGLE) is recommended: Linux draws with the Xbox GPU and the picture goes straight to the screen. The other sizes draw with the CPU."
                            FontSize="12" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,6"/>
 
             </StackPanel>
-            <StackPanel Grid.Column="2" Margin="0,48,0,0">
-                <Button x:Name="RamButton" Content="Virtual RAM" Style="{StaticResource MainButton}"
-                        Click="RamButton_Click"/>
-                <Button x:Name="NetToggleButton" Content="Network" Style="{StaticResource MainButton}"
-                        Click="NetToggleButton_Click"/>
-                <Button x:Name="DiskSizeButton" Content="Disk size" Style="{StaticResource MainButton}" Click="DiskSizeButton_Click"/>
-                <Button x:Name="CreateDiskButton" Content="Create virtual disk" Style="{StaticResource CreateButton}"
-                        HorizontalContentAlignment="Left" Margin="0,0,0,2" Click="CreateDiskButton_Click"/>
-                <Button x:Name="PickIsoButton" Content="Pick ISO file" Style="{StaticResource MainButton}"
-                        Click="PickIsoButton_Click"/>
-                <TextBlock x:Name="SettingsMsg" FontSize="13" Foreground="#272727" TextWrapping="Wrap" Margin="4,2,0,8" MinHeight="40"/>
-                <Grid>
+            </ScrollViewer>
+            <!-- Right column: the settings scroll; the scroll bar beside them is always shown. Message + Back stay fixed at the bottom, above the credits. -->
+            <Grid Grid.Column="2" Margin="0,48,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <ScrollViewer x:Name="SettingsRightScroll" Grid.Row="0" Margin="0,0,12,0" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled"
+                              ViewChanged="SettingsRightScroll_ViewChanged" SizeChanged="SettingsRightScroll_SizeChanged">
+                <StackPanel SizeChanged="SettingsRightScroll_SizeChanged">
+                    <Button x:Name="RamButton" Content="Virtual RAM" Style="{StaticResource MainButton}"
+                            Click="RamButton_Click"/>
+                    <Button x:Name="NetToggleButton" Content="Network" Style="{StaticResource MainButton}"
+                            Click="NetToggleButton_Click"/>
+                    <Button x:Name="PcAccessButton" Content="PC access" Style="{StaticResource MainButton}"
+                            Click="PcAccessButton_Click"/>
+                    <Button x:Name="SoundButton" Content="Sound" Style="{StaticResource MainButton}"
+                            Click="SoundButton_Click"/>
+                    <Button x:Name="SharedButton" Content="Shared folder" Style="{StaticResource MainButton}"
+                            Click="SharedButton_Click"/>
+                    <TextBlock Text="Shared folder: put files in LocalState\shared with the Device Portal (up to 1950 MB); Linux sees them read-only (drive label SHARED). PC access: SSH / FileZilla to this Xbox, port 2222, needs Network ON."
+                               FontSize="12" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,6"/>
+                    <Button x:Name="StorageTestButton" Content="Storage test" Style="{StaticResource MainButton}" Click="StorageTestButton_Click"/>
+                    <TextBlock Text="Storage test: finds out whether the app can keep disks on the drive that Manage Dev Storage makes bigger, and how fast it is. Takes about a minute, needs 1 GB of free space and removes its files afterwards. Run it with Linux stopped."
+                               FontSize="12" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,6"/>
+                    <Button x:Name="MemTestButton" Content="Memory test" Style="{StaticResource MainButton}" Click="MemTestButton_Click"/>
+                    <TextBlock Text="Memory test: finds out whether memory backed by a file on the Xbox counts against the app memory limit. It stacks 512 MB pieces of file memory (up to 4 GB of the app's free storage), then fills normal memory up to 300 MB short of the limit, and removes everything afterwards. Takes a few minutes. Run it with Linux stopped."
+                               FontSize="12" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,6"/>
+                    <Button x:Name="CaptureButton" Content="Capture everything" Style="{StaticResource MainButton}" Click="CaptureButton_Click"/>
+                    <TextBlock Text="Capture everything: for finding problems. Saves a crash logger, QEMU's debug messages, memory readings and GPU timing (one line every 5 s) while Linux runs, and Export log adds them to the log file. Makes Linux a little slower, so turn it off for speed tests."
+                               FontSize="12" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,6"/>
+                    <Button x:Name="EngineButton" Content="Engine" Style="{StaticResource MainButton}" Click="EngineButton_Click"/>
+                    <Button x:Name="PinButton" Content="Pin CPUs to cores" Style="{StaticResource MainButton}" Click="PinButton_Click"/>
+                    <Button x:Name="CpuTuneButton" Content="CPU tuning for emulation" Style="{StaticResource MainButton}" Click="CpuTuneButton_Click"/>
+                    <Button x:Name="HpetButton" Content="Fast guest clock" Style="{StaticResource MainButton}" Click="HpetButton_Click"/>
+                    <Button x:Name="PadButton" Content="Controller in Linux" Style="{StaticResource MainButton}" Click="PadButton_Click"/>
+                    <Button x:Name="CodeStoreButton" Content="Faster starts" Style="{StaticResource MainButton}" Click="CodeStoreButton_Click"/>
+                    <Button x:Name="ClearCodeStoreButton" Content="Clear saved code" Style="{StaticResource MenuButton}" Click="ClearCodeStoreButton_Click"/>
+                    <Button x:Name="FastScreenButton" Content="Fast screen" Style="{StaticResource MainButton}" Click="FastScreenButton_Click"/>
+                    <Button x:Name="Gl3Button" Content="OpenGL 3 for Linux" Style="{StaticResource MainButton}" Click="Gl3Button_Click"/>
+                    <Button x:Name="VideoButton" Content="Video decoding by the Xbox" Style="{StaticResource MainButton}" Click="VideoButton_Click"/>
+                    <Button x:Name="GpuSmoothButton" Content="Smooth graphics" Style="{StaticResource MainButton}" Click="GpuSmoothButton_Click"/>
+                    <Button x:Name="GpuThreadButton" Content="Graphics thread" Style="{StaticResource MainButton}" Click="GpuThreadButton_Click"/>
+                    <Button x:Name="FastMemButton" Content="Fast memory access" Style="{StaticResource MainButton}" Click="FastMemButton_Click"/>
+                    <Button x:Name="DirectButton" Content="Direct translation" Style="{StaticResource MainButton}" Click="DirectButton_Click"/>
+                    <Button x:Name="ShaderCacheButton" Content="Shader cache" Style="{StaticResource MainButton}" Click="ShaderCacheButton_Click"/>
+                    <Button x:Name="ClearShaderCacheButton" Content="Clear shader cache" Style="{StaticResource MenuButton}" Click="ClearShaderCacheButton_Click"/>
+                    <TextBlock Text="Recommended: Engine QEMU 10.0 Turbo, Pin CPUs ON, 3 CPUs, Virtual RAM 2816 MB, Code cache 768 MB. Reset to defaults sets all of these. If a program crashes with Turbo, try Engine QEMU 10.0 PGO. Faster starts: Turbo saves the code it has translated (up to 512 MB) and uses it again, so Linux and programs you opened before start faster from the second time on. Fast screen: for the screen sizes without GPU, a newer virtual screen card and a direct way to the TV, so the picture is smoother and the pointer does not trail; turn it off if another system shows no picture. OpenGL 3 for Linux: in the GPU screen modes Linux gets a graphics card with OpenGL 3.0, so Firefox draws pages and videos with the GPU of the Xbox; if a program shows wrong pictures, turn it off. Video decoding by the Xbox: in the GPU screen modes the Xbox's own processor decodes H.264, VP9 and AV1 videos (YouTube) for Firefox and other programs, many times faster than Linux could; it needs OpenGL 3 for Linux. Smooth graphics: in the GPU screen modes Linux goes on while the GPU draws, instead of waiting for each picture. Graphics thread: in the GPU screen modes the pictures are drawn beside everything else, so network, clock and input do not wait for them and web pages load faster. Fast memory access: Turbo needs fewer steps for each access of Linux to its memory; if Linux does not start with it, turn it off (it also turns itself off after two failed starts). Direct translation: Turbo translates simple instructions in one step, so programs and web pages start faster; if a program crashes with it, turn it off. Shader cache: GPU programs are translated once and saved for later starts. Fast guest clock: lets Linux use its quick clock (TSC) instead of a slow emulated timer; programs that check the time often (browsers, games, the desktop) gain the most. In Linux, this command shows which clock is used: cat /sys/devices/system/clocksource/clocksource0/current_clocksource (tsc = fast, acpi_pm = slow). CPU tuning for emulation: hides CPU features that make Linux copy and clear memory one byte at a time under emulation (plus 5-level page tables and protection keys); memory copies get several times faster. Controller in Linux: left stick = pointer, right stick = scroll, A = left click, B = right click, D-pad = arrow keys, X = Backspace, Menu = Enter, View = Esc, Y = on-screen keyboard (D-pad chooses, A presses, B or Y closes)."
+                               FontSize="12" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,6"/>
+                    <TextBlock Text="Disks and ISO files are in the list of machines now: main menu, Machine."
+                               FontSize="12" FontWeight="SemiBold" Foreground="#7A3E00" TextWrapping="Wrap" Margin="4,0,0,6"/>
+                    <Button x:Name="GpuResButton" Content="GPU resolution" Style="{StaticResource MainButton}" Click="GpuResButton_Click"/>
+                    <TextBlock Text="GPU resolution (GPU screen modes only): the size offered to Linux at start. Lower is smoother. Linux's own display settings can override it."
+                               FontSize="12" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,6"/>
+                    <Button x:Name="SpeedResetButton" Content="Reset to defaults" Style="{StaticResource MenuButton}"
+                            Margin="0,6,0,4" Click="SpeedResetButton_Click"/>
+                </StackPanel>
+                </ScrollViewer>
+                <Border x:Name="RightScrollTrack" Grid.Row="0" Width="5" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="#14000000" CornerRadius="2">
+                    <Border x:Name="RightScrollThumb" VerticalAlignment="Top" Height="40" Background="#808080" CornerRadius="2"/>
+                </Border>
+                <Border x:Name="MoreBelowBox" Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,16,4"
+                        Background="#CC000000" CornerRadius="4" Padding="8,2" IsHitTestVisible="False">
+                    <TextBlock Text="More settings below - scroll down" FontSize="12" Foreground="White"/>
+                </Border>
+                <Grid Grid.Row="1" Margin="0,8,0,52">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="6"/>
-                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="200"/>
                     </Grid.ColumnDefinitions>
-                    <Button Grid.Column="0" x:Name="SpeedResetButton" Content="Reset to defaults" Style="{StaticResource MenuButton}"
-                            Margin="0" Click="SpeedResetButton_Click"/>
+                    <ScrollViewer Grid.Column="0" MaxHeight="140" VerticalScrollBarVisibility="Auto" IsTabStop="False">
+                        <TextBlock x:Name="SettingsMsg" FontSize="13" Foreground="#272727" TextWrapping="Wrap" Margin="4,0,0,0"/>
+                    </ScrollViewer>
                     <Button Grid.Column="2" x:Name="SpeedBackButton" Content="Back" Style="{StaticResource CreateButton}"
-                            Click="SpeedBackButton_Click"/>
+                            Height="44" VerticalAlignment="Bottom" FontSize="17" Click="SpeedBackButton_Click"/>
                 </Grid>
-            </StackPanel>
+            </Grid>
         </Grid>
 
         <!-- The virtual PC's screen. Shown full-screen while a virtual PC is running. -->
         <Grid x:Name="VmGrid" Visibility="Collapsed" Background="Black">
+            <SwapChainPanel x:Name="VmPanel"/>
             <Image x:Name="VmImage" Stretch="Uniform"/>
             <TextBlock x:Name="VmDebug" Visibility="Collapsed" Foreground="#FFEB3B" FontSize="16" FontFamily="Consolas"
                        Margin="8,4" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False"/>
             <TextBlock x:Name="VmStatus" Text="" Foreground="White" FontSize="22"
                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Grid>
-        <Border x:Name="CreditBox" Background="#B3000000" CornerRadius="6" Padding="12,4" Margin="0,0,10,8"
+        <Border x:Name="CreditBox" SizeChanged="CreditBox_SizeChanged" Background="#B3000000" CornerRadius="6" Padding="12,4" Margin="0,0,10,8"
                 HorizontalAlignment="Right" VerticalAlignment="Bottom" IsHitTestVisible="False">
-            <TextBlock Text="VM creator - Steam: @YoCanIGetUhhhh" FontSize="14" Foreground="White"/>
+            <StackPanel>
+                <TextBlock Text="VM creator - Steam: @YoCanIGetUhhhh" FontSize="14" Foreground="White"/>
+                <TextBlock x:Name="VersionText" Text="" FontSize="12" Foreground="#CCFFFFFF" HorizontalAlignment="Right"/>
+            </StackPanel>
         </Border>
         <Grid x:Name="EggGrid" Visibility="Collapsed" Background="Black" Tapped="EggGrid_Tapped">
             <MediaPlayerElement x:Name="EggVideo" AutoPlay="True" Stretch="Uniform" AreTransportControlsEnabled="False"/>

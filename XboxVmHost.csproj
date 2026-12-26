@@ -70,6 +70,10 @@
     <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="Controller.cs" />
+    <Compile Include="Machines.cs" />
+    <Compile Include="StorageTest.cs" />
+    <Compile Include="Storage.cs" />
     <Compile Include="App.xaml.cs">
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
@@ -90,6 +94,7 @@
   <ItemGroup>
     <Content Include="*.dll" />
     <Content Include="pc-bios\*.bin" />
+    <Content Include="pc-bios-*\*.bin" />
   </ItemGroup>
   <ItemGroup>
     <ApplicationDefinition Include="App.xaml">
